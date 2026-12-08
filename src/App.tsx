@@ -1,339 +1,201 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import type { SetupData } from './types'
-const Scanner = lazy(() => import('./components/Scanner'))
-import { ArrowRight, CheckCircle2 } from 'lucide-react'
-import { draftIds, initialState, judgedCount, withKit, type AppState, type Update } from './state'
-import { kitFor, PRESETS } from './data/presets'
-import { TopBar, Sidebar, LensToggle } from './components/TopBar'
-import { MODEL_INFO } from './components/ModelsSheet'
-import { Sheet } from './components/ui'
-import { ModelsSheet } from './components/ModelsSheet'
-import { Warning, Btn } from './components/ui'
-import { CaseAvatar } from './components/TopBar'
-import { Intro } from './components/Intro'
-import { warnings, WARN_STEP } from './lib/warnings'
-import { Setup } from './screens/Setup'
-import { Research } from './screens/Research'
-import { Fit } from './screens/Fit'
-import { Reposition } from './screens/Reposition'
-import { Verdict } from './screens/Verdict'
+import { useState } from 'react'
+import { ScanEye, Rocket, Telescope, Gauge, Shapes, Flag, BookOpen, House } from 'lucide-react'
+import { PRESETS } from '../data/presets'
+import type { AppState } from '../state'
+import { draftIds, judgedCount } from '../state'
+import { Sheet, Avatar, initials } from './ui'
+import { MODEL_INFO } from './ModelsSheet'
 
+export const STEPS = [
+  { label: 'Setup', model: 'The problem', Icon: Rocket },
+  { label: 'Research', model: 'Jagged frontier: AI drafts', Icon: Telescope },
+  { label: 'Fit', model: 'Rogers: your judgement', Icon: Gauge },
+  { label: 'Re-position and prototype', model: '4Ps and Houde & Hill', Icon: Shapes },
+  { label: 'Verdict', model: 'Go, Adapt or Don’t go yet', Icon: Flag },
+]
 
-export default function App() {
-  const [s, setS] = useState<AppState>(initialState)
-  const update: Update = useCallback((fn) => setS((prev) => fn(prev)), [])
-  const [loading, setLoading] = useState(false)
-  const [toastMsg, setToastMsg] = useState<string | null>(null)
-  const [models, setModels] = useState(false)
-  const [lens, setLens] = useState(false)
-  const [lensInfo, setLensInfo] = useState<string | null>(null)
+const AV = ['SB', 'ŠB', 'PB']
+export function CaseAvatar({ s, size = 36 }: { s: AppState; size?: number }) {
+  const i = PRESETS.findIndex((p) => p.id === s.presetId)
+  return <Avatar text={i >= 0 ? AV[i] : initials(s.setup.productName || 'New case') || 'LF'} i={i >= 0 ? i : 3} size={size} />
+}
 
-  useEffect(() => {
-    document.body.classList.toggle('lens', lens)
-    if (!lens) return
-    const onClick = (e: MouseEvent) => {
-      const el = (e.target as HTMLElement).closest('main [data-model]') as HTMLElement | null
-      if (!el) return
-      e.preventDefault()
-      e.stopPropagation()
-      setLensInfo(el.dataset.model ?? null)
-    }
-    document.addEventListener('click', onClick, true)
-    return () => document.removeEventListener('click', onClick, true)
-  }, [lens])
-  const toastTimer = useRef<number | undefined>(undefined)
-
-  const toast = useCallback((m: string) => {
-    setToastMsg(m)
-    window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToastMsg(null), 2400)
-  }, [])
-
-  const goStep = useCallback((i: number) => {
-    setS((st) => ({ ...st, step: i, maxStep: Math.max(st.maxStep, i) }))
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [])
-
-  const [scan, setScan] = useState(false)
-  const runResearch = (setup?: SetupData) => {
-    const su = setup ?? s.setup
-    const { kit, presetId } = kitFor(su)
-    setS((st) => ({ ...withKit({ ...st, setup: su }, kit), presetId, maxStep: 1 }))
-    setLoading(true)
-    goStep(1)
-  }
-
-  useEffect(() => {
-    if (!loading) return
-    const t = window.setTimeout(() => setLoading(false), 700)
-    return () => window.clearTimeout(t)
-  }, [loading])
-
-  const [intro, setIntro] = useState(() => {
-    if (new URLSearchParams(window.location.search).get('demo') === '1') return true
-    try { return sessionStorage.getItem('lf-intro') !== '1' } catch { return true }
-  })
-  const [entering, setEntering] = useState(false)
-  const endIntro = () => {
-    try { sessionStorage.setItem('lf-intro', '1') } catch { /* private mode */ }
-    setIntro(false)
-  }
-
-  // Desktop pointer effects: hero tilt (max 4deg) and magnetic primary buttons
-  useEffect(() => {
-    if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    let mag: HTMLElement | null = null
-    const onMove = (e: PointerEvent) => {
-      const t = e.target as HTMLElement
-      const hero = t.closest?.('main .hero') as HTMLElement | null
-      document.querySelectorAll<HTMLElement>('main .hero').forEach((h) => {
-        if (h !== hero) { h.style.removeProperty('--rx'); h.style.removeProperty('--ry') }
-      })
-      if (hero) {
-        const r = hero.getBoundingClientRect()
-        const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
-        hero.style.setProperty('--ry', `${((x - 0.5) * 6).toFixed(2)}deg`)
-        hero.style.setProperty('--rx', `${((0.5 - y) * 4).toFixed(2)}deg`)
-        hero.style.setProperty('--hx', `${(x * 100).toFixed(1)}%`)
-        hero.style.setProperty('--hy', `${(y * 100).toFixed(1)}%`)
-      }
-      const btn = t.closest?.('button.bg-accent, .magnetic') as HTMLElement | null
-      if (mag && mag !== btn) { mag.style.translate = ''; mag = null }
-      if (btn && !(btn as HTMLButtonElement).disabled) {
-        const r = btn.getBoundingClientRect()
-        const dx = ((e.clientX - r.left) / r.width - 0.5) * 8, dy = ((e.clientY - r.top) / r.height - 0.5) * 8
-        btn.style.translate = `${dx.toFixed(1)}px ${dy.toFixed(1)}px`
-        mag = btn
-      }
-    }
-    window.addEventListener('pointermove', onMove, { passive: true })
-    return () => window.removeEventListener('pointermove', onMove)
-  }, [])
-
-  // Presentation mode: ?demo=1 loads the Starbucks case, ready to present.
-  const demo = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1'
-  useEffect(() => {
-    if (!demo) return
-    setS((st) => ({ ...st, setup: { ...PRESETS[0].setup }, presetId: PRESETS[0].id, step: 0 }))
-  }, [demo])
-
-  const restart = () => {
-    setS(initialState)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  const ws = warnings(s).filter((w) => WARN_STEP[w.id]?.includes(s.step))
-  const judged = judgedCount(s)
-  const verdictLocked = judged < 5
-
-  let next: { label: string; hint?: string; onClick: () => void; disabled?: boolean } | null = null
-  if (s.step === 1) next = { label: 'Continue to fit', onClick: () => goStep(2) }
-  if (s.step === 2)
-    next = {
-      label: 'Continue',
-      hint: verdictLocked ? `Score all five Rogers attributes first (${judged} of 5 done).` : undefined,
-      onClick: () => goStep(3),
-      disabled: verdictLocked,
-    }
-  if (s.step === 3) next = { label: 'See the verdict', onClick: () => goStep(4), disabled: verdictLocked }
-
-  const pending = draftIds(s).filter((i) => !s.verified[i]).length + (5 - judged)
-  const keyRef = useRef({ s, next, runResearch })
-  keyRef.current = { s, next, runResearch }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement
-      if (document.querySelector('.intro')) return
-      if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable]')) return
-      const { s: st, next: nx, runResearch: rr } = keyRef.current
-      if (e.key === 'ArrowRight') {
-        if (st.step === 0) { if (st.setup.productName && st.setup.targetCountry) rr() }
-        else if (nx && !nx.disabled) nx.onClick()
-      } else if (e.key === 'ArrowLeft' && st.step > 0) goStep(st.step - 1)
-      else if (e.key.toLowerCase() === 'l') setLens((l) => !l)
-      else if (e.key.toLowerCase() === 'p' && st.kit && judgedCount(st) === 5) {
-        goStep(4)
-        window.setTimeout(() => document.getElementById('passport')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
-      } else return
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [goStep])
-
+export function Mark({ size = 28 }: { size?: number }) {
   return (
-    <>
-    {intro && (
-      <Intro onSkip={endIntro} onStart={() => setEntering(true)} />
-    )}
-    <div className="blobs" aria-hidden>
-      <span className="b1" />
-      <span className="b2" />
-      <span className="b3" />
-    </div>
-    <div className={`min-h-dvh pb-36 ${intro ? (entering ? 'app-enter' : 'app-under') : ''}`} aria-hidden={(intro && !entering) || undefined}>
-      <TopBar s={s} onStep={goStep} onModels={() => setModels(true)} lens={lens} onLens={() => setLens((l) => !l)} />
-      <div className={`fixed right-6 top-5 z-40 hidden ${s.step === 0 ? 'lg:block' : ''}`}>
-        <LensToggle on={lens} onToggle={() => setLens((l) => !l)} className="!min-h-10 px-4" />
-      </div>
-      <Sidebar s={s} onStep={goStep} />
-
-      <main className={`mx-auto max-w-6xl px-4 pt-5 lg:ml-[292px] lg:px-8 lg:pt-8`}>
-        {s.step > 0 && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 lg:mb-6">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="hidden sm:block"><CaseAvatar s={s} size={44} /></span>
-              <div className="min-w-0">
-                <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.01em] lg:text-[30px]">
-                  {s.setup.productName} <span className="text-faint">→</span> {s.setup.targetCountry}
-                </h1>
-                <p className="mt-0.5 text-[14px] text-muted">
-                  {pending > 0 ? `${pending} thing${pending > 1 ? 's' : ''} need${pending > 1 ? '' : 's'} your judgement` : 'Everything has been judged by you'} · Step {s.step + 1} of 5
-                </p>
-              </div>
-            </div>
-            <div className="hidden items-center gap-2 lg:flex">
-              <LensToggle on={lens} onToggle={() => setLens((l) => !l)} className="!min-h-11 px-4" />
-              {next && !next.disabled && (
-                <Btn variant="dark" onClick={next.onClick} className="!min-h-11">
-                  {next.label} <ArrowRight size={18} strokeWidth={1.5} />
-                </Btn>
-              )}
-            </div>
-          </div>
-        )}
-        {ws.length > 0 && (
-          <div className="mb-6 space-y-2">
-            {ws.map((w) => (
-              <Warning key={w.id} model={w.model}>
-                {w.text}
-              </Warning>
-            ))}
-          </div>
-        )}
-        <div key={`${s.step}-${entering ? 1 : 0}`} className="step-in">
-          {s.step === 0 && <Setup s={s} update={update} onNext={() => runResearch()} onScan={() => setScan(true)} />}
-          {s.step === 1 && (loading ? <ResearchSkeleton /> : <Research s={s} update={update} toast={toast} />)}
-          {s.step === 2 && <Fit s={s} update={update} />}
-          {s.step === 3 && <Reposition s={s} update={update} />}
-          {s.step === 4 && <Verdict s={s} toast={toast} onRestart={restart} />}
-        </div>
-        <footer className="mt-12 border-t border-ink/10 pt-4 text-[13px] text-muted">
-          Landfall · MNG304 hackathon prototype. Research content is demo data prepared with Claude. Verify before use.
-        </footer>
-      </main>
-
-      {s.step > 0 && (
-        <div
-          className="fixed inset-x-0 bottom-0 z-30 px-3 lg:left-[292px] lg:px-8"
-          style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
-        >
-          <div className="glass mx-auto max-w-6xl p-2.5">
-            <div className="flex gap-3">
-              <Btn variant="ghost" onClick={() => goStep(s.step - 1)} className="glass-pill !rounded-full !border-white/80 !bg-white/60 px-5">
-                Back
-              </Btn>
-              {next && (
-                <Btn className="flex-1 !rounded-full" onClick={next.onClick} disabled={next.disabled}>
-                  {next.label}
-                </Btn>
-              )}
-            </div>
-            {next?.hint && <p className="mt-1.5 text-center text-[13px] text-ink">{next.hint}</p>}
-          </div>
-        </div>
-      )}
-
-      {toastMsg && (
-        <div role="status" className="pointer-events-none fixed inset-x-0 bottom-32 z-50 flex justify-center px-5 lg:left-[292px]">
-          <div className="glass fade-in flex items-center gap-2 !rounded-full px-5 py-3 text-[15px] font-medium text-ink">
-            <CheckCircle2 size={18} strokeWidth={1.5} className="shrink-0 text-accent" />
-            {toastMsg.replace(/^Copied ✓/, 'Copied ✓')}
-          </div>
-        </div>
-      )}
-
-      {lens && (
-        <div className="fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 lg:left-[292px]">
-          <p className="glass max-w-xl !rounded-full px-4 py-2 text-center text-[13px] font-medium text-ink">
-            Every highlighted part is a course model at work. Tap one to see what it changes.
-          </p>
-        </div>
-      )}
-      {lensInfo && (
-        <Sheet title={lensInfo} onClose={() => setLensInfo(null)}>
-          {(() => {
-            const k = lensInfo.startsWith('Jagged') ? 0 : lensInfo.startsWith('Rogers') ? 1 : lensInfo.startsWith('4Ps') ? 2 : lensInfo.startsWith('Houde') ? 3 : 4
-            const m = MODEL_INFO[k]
-            return (
-              <>
-                <p>{m.why}</p>
-                <p className="mt-3 text-muted">What it changes in Landfall: {m.how}</p>
-              </>
-            )
-          })()}
-        </Sheet>
-      )}
-
-      {demo && (
-        <div className="glass fixed bottom-6 right-6 z-40 hidden !rounded-full px-4 py-2 text-[12px] font-medium text-ink xl:block">
-          ← → to navigate · L for Model lens · P for passport
-        </div>
-      )}
-
-      {scan && (
-        <Suspense fallback={null}>
-          <Scanner
-            onClose={() => setScan(false)}
-            onRun={(su) => {
-              setScan(false)
-              runResearch(su)
-            }}
-            onManual={(code) => {
-              setScan(false)
-              setS((st) => ({ ...st, presetId: null, setup: { ...st.setup, description: `Barcode ${code}. ` } }))
-              window.setTimeout(() => document.getElementById('own')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
-            }}
-          />
-        </Suspense>
-      )}
-
-      <ModelsSheet
-        open={models}
-        onClose={() => setModels(false)}
-        s={s}
-        onGo={(step, anchor) => {
-          setModels(false)
-          goStep(step)
-          window.setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
-        }}
-      />
-    </div>
-    </>
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="shrink-0">
+      <rect width="32" height="32" rx="9" fill="#7A1F3D" />
+      <circle cx="16" cy="14" r="3.6" fill="#fff" />
+      <path d="M7 20.5h18" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
   )
 }
 
-function ResearchSkeleton() {
+export function Wordmark({ className = '' }: { className?: string }) {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading AI research">
-      <div>
-        <div className="skel h-8 w-2/3" />
-        <div className="skel mt-3 h-4 w-1/2" />
+    <span data-wordmark className={`tracking-[-0.05em] ${className}`}>
+      Land<span className="serif tracking-normal">fall</span>
+    </span>
+  )
+}
+
+/** Returns to the start screen (Step 1, Setup) and resets the current case. */
+export function HomeButton({ onHome, className = '' }: { onHome: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onHome}
+      aria-label="Home: back to the start and reset this case"
+      className={`glass-pill inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap px-3 text-[13px] font-medium text-ink ${className}`}
+    >
+      <House size={16} strokeWidth={1.75} /> Home
+    </button>
+  )
+}
+
+/** Tappable logo: same action as the Home button. */
+function LogoButton({ onHome, className = '' }: { onHome: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onHome}
+      aria-label="Landfall home"
+      className={`flex items-center gap-2 rounded-full text-ink ${className}`}
+    >
+      <Mark /> <Wordmark className="text-[20px] max-[379px]:text-[17px] max-[339px]:hidden" />
+    </button>
+  )
+}
+
+const reachableFn = (s: AppState) => (i: number) => i <= s.maxStep && !(i === 4 && judgedCount(s) < 5)
+
+export function LensToggle({ on, onToggle, className = '' }: { on: boolean; onToggle: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={on}
+      className={`glass-pill inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap px-3 text-[13px] font-medium ${on ? '!bg-accent !text-white !border-accent' : 'text-ink'} ${className}`}
+    >
+      <ScanEye size={16} strokeWidth={1.75} /> <span className="max-[399px]:sr-only">Model lens</span>
+    </button>
+  )
+}
+
+/** Mobile and tablet: glass top bar with the step segments. */
+export function TopBar({ s, onStep, onModels, lens, onLens, onHome }: { s: AppState; onStep: (i: number) => void; onModels: () => void; lens: boolean; onLens: () => void; onHome: () => void }) {
+  const reachable = reachableFn(s)
+  return (
+    <header className="sticky top-0 z-30 px-3 pt-3 lg:hidden">
+      <div className="glass px-4 pb-2 pt-3">
+        <div className="flex items-center gap-2">
+          <LogoButton onHome={onHome} className="text-[17px] font-semibold" />
+          <span className="ml-auto flex items-center gap-1.5 max-[379px]:[&_button]:!px-2.5">
+            <HomeButton onHome={onHome} />
+            <LensToggle on={lens} onToggle={onLens} />
+            <button type="button" onClick={onModels} className="glass-pill min-h-9 whitespace-nowrap px-3 text-[13px] font-medium text-ink">
+              Models
+            </button>
+          </span>
+        </div>
+        <div className="mt-1 text-[13px] text-ink">
+          Step {s.step + 1} of 5 · {STEPS[s.step].label}
+        </div>
+        <ol className="mt-2 grid grid-cols-5 gap-1.5" aria-label="Steps">
+          {STEPS.map((st, i) => (
+            <li key={st.label}>
+              <button
+                type="button"
+                disabled={!reachable(i)}
+                onClick={() => onStep(i)}
+                aria-label={`Step ${i + 1}: ${st.label}`}
+                aria-current={i === s.step ? 'step' : undefined}
+                className="block w-full py-2"
+              >
+                <span className={`block h-1 rounded-full ${i <= s.step ? 'bg-accent' : reachable(i) ? 'bg-rose' : 'bg-ink/15'}`} />
+              </button>
+            </li>
+          ))}
+        </ol>
       </div>
-      <p className="text-[14px] text-muted">AI draft · reading local habits, prices, values and Gen Z reactions</p>
-      <div className="grid gap-4 lg:grid-cols-3">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="card space-y-3 p-5">
-            <div className="flex items-center gap-3">
-              <div className="skel h-8 w-8" />
-              <div className="skel h-4 w-1/2" />
-            </div>
-            <div className="skel h-3 w-full" />
-            <div className="skel h-3 w-11/12" />
-            <div className="skel h-3 w-3/4" />
+    </header>
+  )
+}
+
+/** Desktop: floating glass sidebar. */
+export function Sidebar({ s, onStep, onHome }: { s: AppState; onStep: (i: number) => void; onHome: () => void }) {
+  const reachable = reachableFn(s)
+  const [info, setInfo] = useState<number | null>(null)
+  const ids = draftIds(s)
+  const verified = ids.filter((i) => s.verified[i]).length
+  return (
+    <aside className="glass sidebar-glass fixed bottom-4 left-4 top-4 z-30 hidden w-[260px] flex-col p-4 lg:flex">
+      <div className="px-2 pt-1">
+        <LogoButton onHome={onHome} className="text-[18px] font-semibold" />
+      </div>
+      <nav className="mt-6" aria-label="Steps">
+        <div className="px-2 pb-2 text-[13px] text-muted">Steps</div>
+        <ol className="relative space-y-1">
+          <span
+            className="glass-pill absolute left-0 right-0 h-11 transition-transform duration-[420ms] ease-[cubic-bezier(0.34,1.45,0.64,1)]"
+            style={{ transform: `translateY(${s.step * 48}px)` }}
+            aria-hidden
+          />
+          {STEPS.map((st, i) => (
+            <li key={st.label}>
+              <button
+                type="button"
+                disabled={!reachable(i)}
+                onClick={() => onStep(i)}
+                aria-current={i === s.step ? 'step' : undefined}
+                className="relative flex h-11 w-full items-center gap-3 rounded-full px-3 text-left text-[15px] text-ink disabled:text-ink/40"
+              >
+                <st.Icon size={18} strokeWidth={1.5} className={i === s.step ? 'text-accent' : ''} />
+                <span className="min-w-0 flex-1 truncate">{st.label}</span>
+                <span className={`grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-semibold tabular-nums ${i === s.step ? 'bg-accent text-white' : 'bg-white/70 text-muted'}`}>
+                  {i + 1}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div className="mt-6">
+        <div className="px-2 pb-2 text-[13px] text-muted">Course models</div>
+        <ul className="space-y-0.5">
+          {MODEL_INFO.slice(0, 4).map((m, i) => (
+            <li key={m.name}>
+              <button type="button" onClick={() => setInfo(i)} className="flex h-10 w-full items-center gap-3 rounded-full px-3 text-left text-[14px] text-ink hover:bg-white/50">
+                <BookOpen size={16} strokeWidth={1.5} className="text-muted" />
+                <span className="truncate">{m.short}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="mt-auto px-2">
+        <div className="flex justify-between text-[13px] text-ink">
+          <span>Frontier</span>
+          <span>
+            {ids.length ? `${verified}/${ids.length} verified` : 'not started'}
+          </span>
+        </div>
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-ink/10">
+          <div className="h-full rounded-full bg-accent transition-all" style={{ width: ids.length ? `${(verified / ids.length) * 100}%` : '0%' }} />
+        </div>
+        <div className="mt-4 flex items-center gap-3 border-t border-white/60 pt-4">
+          <CaseAvatar s={s} />
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-semibold">{s.setup.productName || 'New case'}</div>
+            <div className="truncate text-[12px] text-muted">{s.setup.targetCountry ? `${s.setup.homeCountry || 'Home'} → ${s.setup.targetCountry}` : 'Pick a case to start'}</div>
           </div>
-        ))}
+        </div>
       </div>
-    </div>
+      {info !== null && (
+        <Sheet title={MODEL_INFO[info].name} onClose={() => setInfo(null)}>
+          <p>{MODEL_INFO[info].why}</p>
+          <p className="mt-2 text-muted">Where: {MODEL_INFO[info].where}</p>
+        </Sheet>
+      )}
+    </aside>
   )
 }
